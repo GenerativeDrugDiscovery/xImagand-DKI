@@ -3,6 +3,13 @@ __pycache__/
 *.py[cod]
 *$py.class
 
+*.csv
+*.npy
+*/data
+*.pkl
+*.tab
+
+
 # C extensions
 *.so
 

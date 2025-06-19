@@ -1,0 +1,5 @@
+{'type': 'train', 'e': 0, 'avgloss': 0.20222941994667054}
+{'type': 'train', 'e': 1, 'avgloss': 0.14879953652620315}
+{'type': 'train', 'e': 2, 'avgloss': 0.10387164026498795}
+{'type': 'train', 'e': 3, 'avgloss': 0.0933794443309307}
+{'type': 'train', 'e': 4, 'avgloss': 0.08744491323828697}
