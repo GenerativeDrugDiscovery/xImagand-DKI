@@ -102,9 +102,24 @@ class Transformer(nn.Module):
         return self.norm(x)
 
 class SDT(nn.Module):
-    def __init__(self, time_dim, cond_size, y_dim, patch_size, dim, depth, heads, mlp_dim, pool = 'cls', dim_head = 64, dropout = 0., emb_dropout = 0.):
+    def __init__(
+        self, 
+        time_dim, 
+        drug_cond_size, 
+        prot_cond_size, 
+        pk_y_dim, 
+        dti_y_dim,
+        patch_size, 
+        dim, 
+        depth, 
+        heads, 
+        mlp_dim, 
+        pool = 'cls', 
+        dim_head = 64, 
+        dropout = 0., 
+        emb_dropout = 0.
+    ):
         super().__init__()
-
 
         self.timestep_input_dim = time_dim
         self.time_embed_dim = self.timestep_input_dim * 4
@@ -114,62 +129,110 @@ class SDT(nn.Module):
         nn.SiLU(),
         nn.Linear(self.time_embed_dim, self.time_embed_dim))
 
-        num_patches = (cond_size // patch_size)
-        patch_dim = patch_size
+        num_drug_patches = (drug_cond_size // patch_size)
+        drug_patch_dim = patch_size
 
-        self.to_patch_embedding = nn.Sequential(
+        num_prot_patches = (prot_cond_size // patch_size)
+        prot_patch_dim = patch_size
+
+        self.to_drug_patch_embedding = nn.Sequential(
             Rearrange('b (h p) -> b h p', p = patch_size),
-            nn.LayerNorm(patch_dim),
-            nn.Linear(patch_dim, dim),
+            nn.LayerNorm(drug_patch_dim),
+            nn.Linear(drug_patch_dim, dim),
             nn.LayerNorm(dim),
         )
 
-        self.out_dim = y_dim
-        self.to_cls_y = nn.Sequential(
-            nn.Linear(y_dim, dim),
+        self.to_prot_patch_embedding = nn.Sequential(
+            Rearrange('b (h p) -> b h p', p = patch_size),
+            nn.LayerNorm(prot_patch_dim),
+            nn.Linear(prot_patch_dim, dim),
+            nn.LayerNorm(dim),
+        )
+
+        self.to_pk_y = nn.Sequential(
+            nn.Linear(pk_y_dim, dim),
             nn.SiLU(),
             nn.LayerNorm(dim)
         )
 
-        self.pos_embedding = nn.Parameter(torch.randn(1, num_patches + 2, dim))
-        self.cls_token = nn.Parameter(torch.randn(1, 1, dim))
+        self.to_dti_y = nn.Sequential(
+            nn.Linear(dti_y_dim, dim),
+            nn.SiLU(),
+            nn.LayerNorm(dim)
+        )
+
+        self.drug_pos_embedding = nn.Parameter(torch.randn(1, num_drug_patches + 2, dim))
+        self.prot_pos_embedding = nn.Parameter(torch.randn(1, num_prot_patches + 2, dim))
+        #self.cls_token = nn.Parameter(torch.randn(1, 1, dim))
         self.dropout = nn.Dropout(emb_dropout)
 
-        self.transformer = Transformer(self.time_embed_dim, dim, depth, heads, dim_head, mlp_dim, dropout)
+        self.pk_transformer = Transformer(self.time_embed_dim, dim, depth, heads, dim_head, mlp_dim, dropout)
+        self.dti_transformer = Transformer(self.time_embed_dim, dim, depth, heads, dim_head, mlp_dim, dropout)
 
         self.pool = pool
-        self.to_latent = nn.Identity()
 
         # Regression
-        self.mlp_head = nn.Linear(dim, self.out_dim)
+        self.pk_mlp_head = nn.Linear(dim, pk_y_dim)
+        self.dti_mlp_head = nn.Linear(dim, dti_y_dim)
 
-    def forward(self, cond, y, timesteps):
+    def forward(
+        self, 
+        timesteps,
+        drug_cond,
+        pk=None,
+        dti=None,
+        prot_cond=None,
+        drug_dki=None,
+    ):
         if not torch.is_tensor(timesteps):
             timesteps = torch.tensor([timesteps],
                                      dtype=torch.long,
-                                     device=cond.device)
+                                     device=drug_cond.device)
         timesteps = torch.flatten(timesteps)
-        timesteps = timesteps.broadcast_to(cond.shape[0])
+        timesteps = timesteps.broadcast_to(drug_cond.shape[0])
 
         t_emb = sinusoidal_embedding(timesteps, self.timestep_input_dim)
         t_emb = self.time_embedding(t_emb).unsqueeze(1)
 
-        x = self.to_patch_embedding(cond)
-        b, n, _ = x.shape
+        drug_x = self.to_drug_patch_embedding(drug_cond)
+        b, n, _ = drug_x.shape
 
-        cls_y = self.to_cls_y(y).unsqueeze(1)
+        pred_dti = None
+        if prot_cond is not None and dti is not None:
+            drug_x += self.drug_pos_embedding[:, :n]
+
+            prot_x = self.to_prot_patch_embedding(prot_cond)
+            dti_y = self.to_dti_y(dti).unsqueeze(1)
+            b, n, _ = prot_x.shape
+
+            prot_x = torch.cat((dti_y, prot_x), dim=1)
+            prot_x += self.prot_pos_embedding[:, :(n + 1)]
+            
+            # Combine drug and dti
+            dti_x = torch.cat((drug_x.clone().detach(), prot_x), dim=1)
+            dti_x = self.dropout(dti_x)
+
+            dti_x = self.dti_transformer(dti_x, t_emb)
+            dti_x = dti_x.mean(dim = 1) if self.pool == 'mean' else dti_x[:, 0]
+            dti_x = self.dti_mlp_head(dti_x)
+
+            pred_dti = dti_x
         
-        cls_tokens = repeat(self.cls_token, '1 1 d -> b 1 d', b = b)
-        x = torch.cat((cls_tokens, cls_y, x), dim=1)
-        x += self.pos_embedding[:, :(n + 2)]
-        x = self.dropout(x)
+        pred_pk = None
+        if drug_cond is not None and pk is not None:
+    
+            pk_y = self.to_pk_y(pk).unsqueeze(1)
+            drug_x = torch.cat((pk_y, drug_x), dim=1)
+            drug_x += self.drug_pos_embedding[:, :(n + 1)]
+            drug_x = self.dropout(drug_x)
 
-        x = self.transformer(x, t_emb)
+            pk_x = self.pk_transformer(drug_x, t_emb)
+            pk_x = pk_x.mean(dim = 1) if self.pool == 'mean' else pk_x[:, 0]
+            pk_x = self.pk_mlp_head(pk_x)
 
-        x = x.mean(dim = 1) if self.pool == 'mean' else x[:, 0]
-
-        x = self.to_latent(x)
-        return self.mlp_head(x)
+            pred_pk = pk_x
+        
+        return pred_pk, pred_dti
 
 class EMA:
     def __init__(self, model, base_gamma, total_steps):

@@ -149,8 +149,10 @@ class DDIMScheduler:
     @torch.no_grad()
     def generate(self,
                  model,
-                 cond,
-                 ys,
+                 drug_cond,
+                 prot_cond,
+                 pk,
+                 dti,
                  generator=None,
                  eta=1.0,
                  use_clipped_model_output=False,
@@ -170,17 +172,37 @@ class DDIMScheduler:
 
         for t in self.timesteps:
             # 1. predict noise model_output
-            model_output = model(cond, ys, t)
+            # model_output = model(cond, ys, t)
+            pk_noise_pred, dti_noise_pred = model(
+                timesteps = t,
+                drug_cond = drug_cond,
+                prot_cond = prot_cond,
+                pk = pk,
+                dti = dti
+            )
+
+            
 
             # 2. predict previous mean of ys x_t-1 and add variance depending on eta
             # do x_t -> x_t-1
-            ys = self.step(model_output,
-                              t,
-                              ys,
-                              eta,
-                              use_clipped_model_output=use_clipped_model_output)
+            pk = self.step(
+                pk_noise_pred,
+                t,
+                pk,
+                eta,
+                use_clipped_model_output=use_clipped_model_output
+            )
+            if dti is not None:
+                dti = self.step(
+                    dti_noise_pred,
+                    t,
+                    dti,
+                    eta,
+                    use_clipped_model_output=use_clipped_model_output
+                )
+            
 
-        return ys
+        return pk, dti
 
     def __len__(self):
         return self.num_train_timesteps

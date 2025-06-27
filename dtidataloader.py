@@ -3,6 +3,7 @@ from utils import *
 
 import os
 
+from tdc.multi_pred import DTI
 from tdc.generation import MolGen
 from tdc.single_pred import ADME
 from tdc.single_pred import Tox
@@ -11,7 +12,7 @@ import pandas as pd
 import numpy as np
 from collections import Counter
 
-from transformers import AutoTokenizer, AutoModel, T5EncoderModel
+from transformers import AutoTokenizer, AutoModel, T5EncoderModel, BertModel, BertTokenizer
 import torch
 from tqdm import tqdm
 
@@ -39,15 +40,31 @@ def get_drug_embeddings(smiles_list, tokenizer, model, batch_size=64):
             
     return embeddings
 
-class PKDataset(Dataset):
-    def __init__(self, path, embeddings_path) -> None:
+def get_prot_embeddings(prot_list, tokenizer, model, batch_size=64):
+    embeddings = []
+    for i in tqdm(range(0, len(prot_list), batch_size)):
+        batch = prot_list[i:i+batch_size]
+        encoded_input = tokenizer(batch, return_tensors='pt', padding=True,).to('cuda')
+        with torch.no_grad():
+            output = model(**encoded_input)
+            embedding = output.last_hidden_state.mean(1)
+            embeddings.extend(embedding.cpu().numpy())
+
+    del model
+    return embeddings
+
+class DTIDataset(Dataset):
+    def __init__(self, path, drug_embeddings_path, prot_embedding_path) -> None:
         super().__init__()
 
         f = pd.read_csv(path)
-        drug_embeddings = np.load(embeddings_path)
+        drug_embeddings = np.load(drug_embeddings_path)
+        prot_embeddings = np.load(prot_embedding_path)
         smiles = f['Drug'].values
+        proteins = f['Target'].values
+
         vlists = {
-            col: f[col].values for col in f.drop(labels=['Drug'], axis=1).columns 
+            col: f[col].values for col in f.drop(labels=['Drug', 'Target'], axis=1).columns 
         }
         inmask = remove_outliers([v for _,v in vlists.items()])
         print(sum(inmask))
@@ -75,9 +92,11 @@ class PKDataset(Dataset):
         for i, gt in enumerate(zip(*[v for _,v in vlists.items()])):
             self.dataset.append({
                 "sm": smiles[i],
-                "ft": drug_embeddings[i],
+                "tg": proteins[i],
+                "de": drug_embeddings[i],
+                "pe": prot_embeddings[i],
                 "ma": nullmask[i],
-                "gt": np.array(gt)
+                "dti": np.array(gt)
             })
         print(len(self.dataset))
     
@@ -91,7 +110,7 @@ class PKDataset(Dataset):
         item = self.dataset[idx]["gt"]
         self.dataset[idx]["gt"] = item + delta
 
-class PKDataloader:
+class DTIDataloader:
     def __init__(
         self,
         embed_model_name,
@@ -108,89 +127,67 @@ class PKDataloader:
         self.data_dir = data_dir
         self.data_dfs = {}
 
-        self.save_data_file_name = os.path.join(data_dir, "xtended_data_all.csv")
-        self.drug_embed_file_name = os.path.join(data_dir, f"xtended_emb_all_{embed_model_name}.npy")
+        self.save_data_file_name = os.path.join(data_dir, "xtended_dti_data_all.csv")
+        self.drug_embed_file_name = os.path.join(data_dir, f"xtended_dti_drug_emb_all_{embed_model_name}.npy")
+        self.prot_embed_file_name = os.path.join(data_dir, f"xtended_dti_prot_emb_all_prot_bert.npy")
 
         if not os.path.exists(self.save_data_file_name):
             self._download()
             self._build_dataset()
-            self._prune_herg()
 
-        if not os.path.exists(self.drug_embed_file_name):
+        if not os.path.exists(self.drug_embed_file_name) or not os.path.exists(self.prot_embed_file_name):
             self._generate_embeddings()
 
-        self.dataset = PKDataset(self.save_data_file_name, self.drug_embed_file_name)
+        self.dataset = DTIDataset(
+            self.save_data_file_name, 
+            self.drug_embed_file_name,
+            self.prot_embed_file_name
+        )
 
     def _download(
         self
     ):
-        adme_names = [
-            'Caco2_Wang',   # 906
-            'Lipophilicity_AstraZeneca',
-            'Solubility_AqSolDB',
-            'HydrationFreeEnergy_FreeSolv',
-            'PPBR_AZ',
-            'VDss_Lombardo',
-            'Half_Life_Obach',
-            'Clearance_Hepatocyte_AZ',
-            'Clearance_Microsome_AZ',
+        dti_names = [
+            'BindingDB_Kd',
+            'BindingDB_IC50',
+            'BindingDB_Ki'
         ]
 
-        for name in adme_names:
-            data = ADME(name = name, path=self.data_dir)
+        for name in dti_names:
+            data = DTI(name=name, path=self.data_dir)
+            data.convert_to_log(form = 'binding')
             self.data_dfs[name] = get_splits(data)
-
-        data = Tox(name = 'LD50_Zhu', path=self.data_dir)
-        self.data_dfs['LD50_Zhu'] = get_splits(data)
-
-        label_list = retrieve_label_name_list('herg_central')
-        for lname in label_list[:-1]: # no inhib
-            data = Tox(name = 'herg_central', label_name = lname)
-            self.data_dfs['herg_central_'+lname] = get_splits(data)
 
     def _build_dataset(
         self
     ):
-        # Populate smiles
-        smiles = []
-        for _, df in self.data_dfs.items():
-            smiles.extend(list(df['Drug']))
-        smiles = list(set(smiles))
-        print(len(smiles))
+        dti_pairs = {}
+        dti_sets = {name:[] for name in self.data_dfs}
+        for name, df in self.data_dfs.items():
+            for d, t, i in zip(df["Drug"].values, df["Target"].values, df["Y"].values):
+                if len(d) > 700:
+                    continue
+                if len(t) > 2000:
+                    continue
+                pair = ",".join([d, t])
+                if pair not in dti_pairs:
+                    dti_pairs[pair] = {
+                        name: None
+                        for name in self.data_dfs
+                    }
+                dti_pairs[pair][name] = i
+                dti_sets[name].append(pair)
 
-        # Build dataset
-        dataset = {'Drug': smiles}
-        for k, df in self.data_dfs.items():
-            df = {v['Drug']: v['Y'] for v in df.to_dict(orient='records')}
-            dataset[k] = []
-            for smile in smiles:
-                dataset[k].append(df.get(smile, np.nan))
-            print(len(dataset[k])-sum(np.isnan(np.array(dataset[k]))))
 
-        print(dataset.keys())
+        d = {
+            "Drug":[pair.split(",")[0] for pair in dti_pairs],
+            "Target":[pair.split(",")[1] for pair in dti_pairs]
+        }
+        for name in self.data_dfs:
+            d[name] = [i[name] for _,i in dti_pairs.items()]
 
-        self.df = pd.DataFrame(data=dataset)
-
-        self.df.to_csv(self.save_data_file_name, index=False)
-
-    
-    def _prune_herg(
-        self
-    ):
-        sum_comb = []
-        combinations = []
-        for row in self.df.drop(labels=['Drug', 'herg_central_hERG_at_10uM'], axis=1).iterrows():
-            s = "".join([str(int(np.isnan(v) == False)) for _,v in list(row)[1].items()])
-            combinations.append(s)
-            sum_comb.append(sum([int(t) for t in s]))
-
-        cbool = np.array(combinations) != '00000000001'
-        inc = np.random.choice([i for i, x in enumerate(cbool) if x == False], 7900, replace=False)
-        cbool = [True if i in inc else v for i,v in enumerate(cbool)]
-
-        self.df = self.df[cbool]
-
-        self.df.to_csv(self.save_data_file_name, index=False)
+        self.dti_df = pd.DataFrame(data = d)
+        self.dti_df.to_csv(self.save_data_file_name, index=False)
 
     def _generate_embeddings(
         self
@@ -198,11 +195,17 @@ class PKDataloader:
         drug_tokenizer = AutoTokenizer.from_pretrained(self.embed_model)
         drug_model = T5EncoderModel.from_pretrained(self.embed_model)
 
+        prot_tokenizer = BertTokenizer.from_pretrained("Rostlab/prot_bert", do_lower_case=False )
+        prot_model = BertModel.from_pretrained("Rostlab/prot_bert")
+
+        prot_model.to('cuda')
         drug_model.to('cuda')
 
-        self.drug_embeddings = get_drug_embeddings(list(self.df['Drug']), drug_tokenizer, drug_model)
+        self.drug_embeddings = get_drug_embeddings(list(self.dti_df['Drug']), drug_tokenizer, drug_model)
+        self.prot_embeddings = get_prot_embeddings(list(self.dti_df['Target']), prot_tokenizer, prot_model)
 
         np.save(self.drug_embed_file_name, np.array(self.drug_embeddings))
+        np.save(self.prot_embed_file_name, np.array(self.prot_embeddings))
         
         
         

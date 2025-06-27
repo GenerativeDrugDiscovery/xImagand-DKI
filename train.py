@@ -1,7 +1,8 @@
 import argparse
 import os
 import torch
-from dataloader import PKDataloader
+from pkdataloader import PKDataloader
+from dtidataloader import DTIDataloader
 
 from imagand import SDT, EMA
 
@@ -32,6 +33,9 @@ parser.add_argument('--gamma', dest='gamma', type=float, default=0.994)
 parser.add_argument('--data_dir', dest='data_dir', type=str, default='./data')
 parser.add_argument('--save_dir', dest='save_dir', type=str, default='./output')
 
+parser.add_argument('--data_type', choices=['pk', 'dti', 'both'], default='pk')
+parser.add_argument('--generate_both', action='store_true', default=False)
+
 parser.add_argument('--noise_type', choices=['gaussian', 'uniform', 'power', 'none'], default='none')
 parser.add_argument('--embed_model', choices=[
     't5',
@@ -44,32 +48,46 @@ args = parser.parse_args()
 
 os.makedirs(os.path.dirname(args.save_dir), exist_ok=True)
 
-dataloader = PKDataloader(
+pk_dataloader = PKDataloader(
+    args.embed_model,
+    args.data_dir
+)
+dti_dataloader = DTIDataloader(
     args.embed_model,
     args.data_dir
 )
 
-trainset = dataloader.dataset
-dmss = trainset.dmss
-trainset, valset = torch.utils.data.random_split(trainset, [0.9,0.10])
+pk_set = pk_dataloader.dataset
+dti_set = dti_dataloader.dataset
+
+dmss = pk_set.dmss if args.data_type == "pk" else dti_set.dmss
+combined_dmss = pk_set.dmss + dti_set.dmss
+
+pk_trainset, pk_valset = torch.utils.data.random_split(pk_set, [0.9,0.10])
+dti_trainset, dti_valset = torch.utils.data.random_split(dti_set, [0.9,0.10])
 # valset, testset = torch.utils.data.random_split(valset, [0.5,0.5])
 
-print(trainset[1]['gt'].shape)
-print(trainset[1]['ma'].shape)
-print(trainset[1]['ft'].shape)
+# print(trainset[1]['gt'].shape)
+# print(trainset[1]['ma'].shape)
+# print(trainset[1]['ft'].shape)
 
-trainloader = torch.utils.data.DataLoader(trainset, batch_size=args.batch_size, shuffle=True)
-valloader = torch.utils.data.DataLoader(valset, batch_size=args.batch_size, shuffle=True)  
+pk_trainloader = torch.utils.data.DataLoader(pk_trainset, batch_size=args.batch_size, shuffle=True)
+pk_valloader = torch.utils.data.DataLoader(pk_valset, batch_size=args.batch_size, shuffle=True)  
 
-steps_per_epoch = len(trainset)
+dti_trainloader = torch.utils.data.DataLoader(dti_trainset, batch_size=args.batch_size//2, shuffle=True)
+dti_valloader = torch.utils.data.DataLoader(dti_valset, batch_size=args.batch_size//2, shuffle=True)  
+
+steps_per_epoch = len(pk_trainset) + len(dti_trainset)
 
 device = "cuda"
 
 model = SDT(
     time_dim = 64,
-    cond_size = 768,
+    drug_cond_size = 768,
+    prot_cond_size = 1024,
+    pk_y_dim = 12,
+    dti_y_dim = 3,
     patch_size = 16,
-    y_dim = 12,
     dim = 256,
     depth = 12,
     heads = 16,
@@ -88,10 +106,12 @@ def train(model, ema, gamma, dataloader, noise_scheduler, optimizer, lr_schedule
     global_step = 0
     mse_loss = nn.MSELoss(reduction='none')
     for i, batch in enumerate(tqdm(dataloader)):
-        ft = batch['ft'].to(device).float()
-        gt = batch['gt'].to(device).float()
+        de = batch['de'].to(device).float()
+        pe = batch['pe'].to(device).float() if 'pe' in batch else None
+        pk = batch['pk'].to(device).float() if 'pk' in batch else None
+        dti = batch['dti'].to(device).float() if 'dti' in batch else None
         mask = batch['ma'].to(device)
-        bs = ft.shape[0]
+        bs = de.shape[0]
 
         noise = sample_noise(bs, dmss)
         noise = torch.tensor(noise).to(device).float()
@@ -100,10 +120,22 @@ def train(model, ema, gamma, dataloader, noise_scheduler, optimizer, lr_schedule
                                 (bs,),
                                 device=device).long()
 
-        noisy_gt = noise_scheduler.add_noise(gt, noise, timesteps)
+        noisy_pk = None
+        noisy_dti = None
+        if pk is not None:
+            noisy_pk = noise_scheduler.add_noise(pk, noise, timesteps)
+        else:
+            noisy_dti = noise_scheduler.add_noise(dti, noise, timesteps)
 
         optimizer.zero_grad()
-        noise_pred = model(ft, noisy_gt, timesteps)
+        pk_noise_pred, dti_noise_pred = model(
+            timesteps = timesteps,
+            drug_cond = de,
+            prot_cond = pe,
+            pk = noisy_pk,
+            dti = noisy_dti
+        )
+        noise_pred = pk_noise_pred if pk_noise_pred is not None else dti_noise_pred
 
         loss = mse_loss(noise_pred, noise)
         loss = (loss * mask.float()).sum()
@@ -133,37 +165,68 @@ def evaluate(e, ema, dataloader, noise_scheduler, n_inference_timesteps):
         for i, batch in enumerate(tqdm(dataloader)):
             sm = batch['sm']
             mask = batch['ma']
-            ft = batch['ft'].to(device).float()
-            gt = batch['gt'].to(device).float()
-            bs = ft.shape[0]
+            de = batch['de'].to(device).float()
+            pe = batch['pe'].to(device).float() if 'pe' in batch else None
+            pk = batch['pk'].to(device).float() if 'pk' in batch else None
+            dti = batch['dti'].to(device).float() if 'dti' in batch else None
+            bs = de.shape[0]
 
-            ys = sample_noise(bs, dmss)
-            ys = torch.tensor(ys).to(device).float()
+            ys_pk = None
+            ys_dti = None
+            if pe is not None:
+                ys = sample_noise(bs, combined_dmss)
+                ys = torch.tensor(ys).to(device).float()
+                ys_pk = ys[:-3]
+                ys_dti = ys[-3:]
+            else:
+                ys = sample_noise(bs, dmss)
+                ys = torch.tensor(ys).to(device).float()
+                ys_pk = ys
+                
             timestep = torch.tensor([n_inference_timesteps], device=device).long()
             #ys[mask] = noise_scheduler.add_noise(gt[mask], ys[mask], timestep)
 
-            raw_mse = mean_squared_error(gt[mask].flatten().cpu(), ys[mask].flatten().cpu())
+            raw_pk_mse = 0
+            raw_dti_mse = 0
+            if pk is not None:
+                raw_pk_mse = mean_squared_error(pk[mask].flatten().cpu(), ys_pk[mask].flatten().cpu())
+            if pe is not None:
+                raw_dti_mse = mean_squared_error(dti[mask].flatten().cpu(), ys_dti[mask].flatten().cpu())
             # non_zero_elements = mask.sum()
             # raw_mse = raw_mse / non_zero_elements
 
-            generated_ys = noise_scheduler.generate(
+            gen_pk, gen_dti = noise_scheduler.generate(
                 ema.ema_model,
-                ft,
-                ys,
+                de,
+                pe,
+                ys_pk,
+                ys_dti,
                 num_inference_steps=n_inference_timesteps,
                 eta=0.01,
                 use_clipped_model_output=True,
                 device = device
             )
-
-            mse = mean_squared_error(gt[mask].flatten().cpu(), generated_ys[mask].flatten().cpu())
+            
+            dti_mse = 0
+            pk_mse = 0
+            if pk is not None:
+                pk_mse = mean_squared_error(pk[mask].flatten().cpu(), gen_pk[mask].flatten().cpu())
+            if pe is not None:
+                dti_mse = mean_squared_error(dti[mask].flatten().cpu(), gen_dti[mask].flatten().cpu())
             # mse = mse / non_zero_elements
 
-            for s, g in zip(sm, list(generated_ys.cpu().numpy())):
-                vals[s] = g
-            
-            before_mse += raw_mse
-            running_mse += mse
+            pks = list(gen_pk.cpu().numpy())
+            if gen_dti is not None:
+                dtis = list(gen_dti.cpu().numpy())
+
+            for i, s in enumerate(sm):
+                v = pks[i]
+                if gen_dti is not None:
+                    v += dtis[i]
+                vals[s] = v
+
+            before_mse += raw_pk_mse + raw_dti_mse
+            running_mse += pk_mse + dti_mse
             global_step += 1
 
     with open(args.save_dir+'{}_dict.csv'.format(e), 'w') as csv_file:  
@@ -197,9 +260,21 @@ lr_scheduler = get_scheduler(
 l = ""
 best_mse = 1
 for e in range(args.num_epochs):
-    loss = train(model, ema, args.gamma, trainloader, ns, optimizer, lr_scheduler)
-    if (e % 10 == 0) and (e > 0):
-        mse, bmse = evaluate(e, ema, valloader, ns, args.n_inference_timesteps)
+
+    if args.data_type == "pk":
+        loss = train(model, ema, args.gamma, pk_trainloader, ns, optimizer, lr_scheduler)
+    elif args.data_type == "dti":
+        loss = train(model, ema, args.gamma, dti_trainloader, ns, optimizer, lr_scheduler)
+    else:
+        loss = train(model, ema, args.gamma, pk_trainloader, ns, optimizer, lr_scheduler)
+        loss += train(model, ema, args.gamma, dti_trainloader, ns, optimizer, lr_scheduler)
+
+    if (e % 3 == 0) and (e > 0):
+
+        if args.data_type == "pk":
+            mse, bmse = evaluate(e, ema, pk_valloader, ns, args.n_inference_timesteps)
+        else:
+            mse, bmse = evaluate(e, ema, dti_valloader, ns, args.n_inference_timesteps)
 
         print(e, "avgloss {}, avgvalmse {}, beforemse: {}".format(loss, mse, bmse))
         l += str({

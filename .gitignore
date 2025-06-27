@@ -8,6 +8,11 @@ __pycache__/
 */data
 *.pkl
 *.tab
+*/output/*
+*.txt*
+*/output/*
+*/test/*
+*.pt*
 
 
 # C extensions
