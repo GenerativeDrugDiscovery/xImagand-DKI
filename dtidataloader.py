@@ -54,7 +54,14 @@ def get_prot_embeddings(prot_list, tokenizer, model, batch_size=64):
     return embeddings
 
 class DTIDataset(Dataset):
-    def __init__(self, path, drug_embeddings_path, prot_embedding_path) -> None:
+    def __init__(
+        self, 
+        path, 
+        drug_embeddings_path, 
+        prot_embedding_path,
+        pk_transform = None,
+        dti_transform = None
+    ) -> None:
         super().__init__()
 
         f = pd.read_csv(path)
@@ -62,6 +69,7 @@ class DTIDataset(Dataset):
         prot_embeddings = np.load(prot_embedding_path)
         smiles = f['Drug'].values
         proteins = f['Target'].values
+        cols = f.drop(labels=['Drug', 'Target'], axis=1).columns
 
         vlists = {
             col: f[col].values for col in f.drop(labels=['Drug', 'Target'], axis=1).columns 
@@ -77,6 +85,28 @@ class DTIDataset(Dataset):
             np.isnan(v)==False for _,v in vlists.items()
             ], axis=-1)
 
+        data = f[cols].values[inmask]
+        if dti_transform is not None:
+            data = dti_transform.fit_transform(data)
+            mins = np.nanmin(data.T, axis=1)
+            maxs = np.nanmax(data.T, axis=1)
+            self.clip = [
+                torch.tensor(mins),
+                torch.tensor(maxs)
+            ]
+            vlists = {
+                col: data for col, data in zip(cols, data.T)
+            }
+        else: # min max normalization
+            vlists = {
+                k: norm(v) for k,v in vlists.items()
+            }
+            self.clip = [
+                torch.tensor([-1]*len(vlists.items())),
+                torch.tensor([1]*len(vlists.items()))
+            ]
+
+        # Clip to -1 to 1 anyways
         vlists = {
             k: norm(v) for k,v in vlists.items()
         }
@@ -115,6 +145,8 @@ class DTIDataloader:
         self,
         embed_model_name,
         data_dir,
+        pk_transform = None,
+        dti_transform = None
     ):
         self.embed_model = {
             "t5":'sagawa/PubChem-10m-t5-v2',
@@ -141,7 +173,9 @@ class DTIDataloader:
         self.dataset = DTIDataset(
             self.save_data_file_name, 
             self.drug_embed_file_name,
-            self.prot_embed_file_name
+            self.prot_embed_file_name,
+            pk_transform,
+            dti_transform
         )
 
     def _download(

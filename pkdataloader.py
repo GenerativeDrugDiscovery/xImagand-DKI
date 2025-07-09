@@ -40,7 +40,13 @@ def get_drug_embeddings(smiles_list, tokenizer, model, batch_size=64):
     return embeddings
 
 class PKDataset(Dataset):
-    def __init__(self, path, embeddings_path) -> None:
+    def __init__(
+        self, 
+        path, 
+        embeddings_path,
+        pk_transform = None,
+        dti_transform = None
+    ) -> None:
         super().__init__()
 
         f = pd.read_csv(path)
@@ -52,6 +58,8 @@ class PKDataset(Dataset):
         inmask = remove_outliers([v for _,v in vlists.items()])
         print(sum(inmask))
         smiles = smiles[inmask]
+        cols = f.drop(labels=['Drug'], axis=1).columns
+
         vlists = {
             k: v[inmask] for k,v in vlists.items()
         }
@@ -59,6 +67,28 @@ class PKDataset(Dataset):
         nullmask = np.stack([
             np.isnan(v)==False for _,v in vlists.items()
             ], axis=-1)
+        
+        data = f[cols].values[inmask]
+        if pk_transform is not None:
+            data = pk_transform.fit_transform(data)
+            mins = np.nanmin(data.T, axis=1)
+            maxs = np.nanmax(data.T, axis=1)
+            self.clip = [
+                torch.tensor(mins),
+                torch.tensor(maxs)
+            ]
+            vlists = {
+                col: data for col, data in zip(cols, data.T)
+            }
+            print(self.clip)
+        else: # min max normalization
+            vlists = {
+                k: norm(v) for k,v in vlists.items()
+            }
+            self.clip = [
+                torch.tensor([-1]*len(vlists.items())),
+                torch.tensor([1]*len(vlists.items()))
+            ]
 
         vlists = {
             k: norm(v) for k,v in vlists.items()
@@ -96,6 +126,8 @@ class PKDataloader:
         self,
         embed_model_name,
         data_dir,
+        pk_transform = None,
+        dti_transform = None
     ):
         self.embed_model = {
             "t5":'sagawa/PubChem-10m-t5-v2',
@@ -119,7 +151,12 @@ class PKDataloader:
         if not os.path.exists(self.drug_embed_file_name):
             self._generate_embeddings()
 
-        self.dataset = PKDataset(self.save_data_file_name, self.drug_embed_file_name)
+        self.dataset = PKDataset(
+            self.save_data_file_name, 
+            self.drug_embed_file_name,
+            pk_transform,
+            dti_transform
+        )
 
     def _download(
         self

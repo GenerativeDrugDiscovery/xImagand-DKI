@@ -181,8 +181,6 @@ class DDIMScheduler:
                 dti = dti
             )
 
-            
-
             # 2. predict previous mean of ys x_t-1 and add variance depending on eta
             # do x_t -> x_t-1
             pk = self.step(
