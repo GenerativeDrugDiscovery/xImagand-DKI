@@ -210,7 +210,7 @@ class SDT(nn.Module):
             prot_x += self.prot_pos_embedding[:, :(n + 1)]
             
             # Combine drug and dti
-            dti_x = torch.cat((drug_x.clone().detach(), prot_x), dim=1)
+            dti_x = torch.cat((drug_x, prot_x), dim=1)
             dti_x = self.dropout(dti_x)
 
             dti_x = self.dti_transformer(dti_x, t_emb)
