@@ -13,6 +13,7 @@ def get_splits(data):
 class LoadDKI():
     def __init__(
         self,
+        data_dir
     ):
         dti_names = [
             'BindingDB_Kd',
@@ -22,7 +23,7 @@ class LoadDKI():
 
         self.dti_dict = {}
         for name in dti_names:
-            data = DTI(name=name, path=self.data_dir)
+            data = DTI(name=name, path=data_dir)
             data.convert_to_log(form = 'binding')
             self.dti_dict[name] = get_splits(data)
     

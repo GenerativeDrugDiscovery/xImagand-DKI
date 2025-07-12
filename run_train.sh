@@ -3,7 +3,9 @@ python train.py \
     --num_epochs 100 \
     --transform "gaussian" \
     --embed_model "t5" \
-    --data_type "both"
+    --data_type "both" \
+    --use_drug_dki \
+    --use_target_dki
 
 # python train.py \
 #     --save_dir "./output/pk_gaussian_no_dki/" \

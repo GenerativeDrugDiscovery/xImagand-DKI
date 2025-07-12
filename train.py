@@ -40,7 +40,7 @@ parser.add_argument('--data_type', choices=['pk', 'dti', 'both'], default='pk')
 parser.add_argument('--generate_both', action='store_true', default=False)
 
 parser.add_argument('--use_drug_dki', action='store_true', default=False)
-parser.add_argument('--use_prot_dki', action='store_true', default=False)
+parser.add_argument('--use_target_dki', action='store_true', default=False)
 
 parser.add_argument('--transform', choices=['gaussian', 'uniform', 'power', 'none'], default='gaussian')
 parser.add_argument('--embed_model', choices=[
@@ -71,7 +71,7 @@ else:
 
 os.makedirs(os.path.dirname(args.save_dir), exist_ok=True)
 
-dkiloader = LoadDKI()
+dkiloader = LoadDKI(args.data_dir)
 drug_dki=None
 if args.use_drug_dki:
     drug_dki = dkiloader.get_drug_dki("./data/pk_dti_fp_embeddings.npy")
@@ -89,7 +89,7 @@ pk_dataloader = PKDataloader(
 dti_dataloader = DTIDataloader(
     args.embed_model,
     args.data_dir,
-    dti_transform = dti_transform
+    dti_transform = dti_transform,
     drug_dki = drug_dki,
     target_dki = target_dki
 )

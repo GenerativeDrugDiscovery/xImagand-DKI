@@ -133,7 +133,7 @@ class PKDataloader:
         embed_model_name,
         data_dir,
         pk_transform = None,
-        dti_transform = None
+        drug_dki = None
     ):
         self.embed_model = {
             "t5":'sagawa/PubChem-10m-t5-v2',
@@ -161,7 +161,7 @@ class PKDataloader:
             self.save_data_file_name, 
             self.drug_embed_file_name,
             pk_transform,
-            dti_transform
+            drug_dki
         )
 
     def _download(
