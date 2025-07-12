@@ -12,6 +12,8 @@ import math
 from diffusers.optimization import get_scheduler
 from tqdm import tqdm
 
+from dkiloader import LoadDKI
+
 from utils import *
 
 from sklearn.metrics import mean_squared_error
@@ -36,6 +38,9 @@ parser.add_argument('--save_dir', dest='save_dir', type=str, default='./output')
 
 parser.add_argument('--data_type', choices=['pk', 'dti', 'both'], default='pk')
 parser.add_argument('--generate_both', action='store_true', default=False)
+
+parser.add_argument('--use_drug_dki', action='store_true', default=False)
+parser.add_argument('--use_prot_dki', action='store_true', default=False)
 
 parser.add_argument('--transform', choices=['gaussian', 'uniform', 'power', 'none'], default='gaussian')
 parser.add_argument('--embed_model', choices=[
@@ -66,17 +71,27 @@ else:
 
 os.makedirs(os.path.dirname(args.save_dir), exist_ok=True)
 
+dkiloader = LoadDKI()
+drug_dki=None
+if args.use_drug_dki:
+    drug_dki = dkiloader.get_drug_dki("./data/pk_dti_fp_embeddings.npy")
+
+target_dki=None
+if args.use_target_dki:
+    target_dki = dkiloader.get_target_dki("./data/prot_emb.pkl")
+
 pk_dataloader = PKDataloader(
     args.embed_model,
     args.data_dir,
     pk_transform = pk_transform,
-    dti_transform = dti_transform
+    drug_dki = drug_dki
 )
 dti_dataloader = DTIDataloader(
     args.embed_model,
     args.data_dir,
-    pk_transform = pk_transform,
     dti_transform = dti_transform
+    drug_dki = drug_dki,
+    target_dki = target_dki
 )
 
 pk_set = pk_dataloader.dataset
@@ -135,6 +150,8 @@ def train(model, ema, gamma, dataloader, noise_scheduler, optimizer, lr_schedule
         pk = batch['pk'].to(device).float() if 'pk' in batch else None
         dti = batch['dti'].to(device).float() if 'dti' in batch else None
         mask = batch['ma'].to(device)
+        ddki = batch['dd'].to(device).float() if 'dd' in batch else None
+        tdki = batch['td'].to(device).float() if 'td' in batch else None
         bs = de.shape[0]
 
         pk_noise = sample_noise(bs, pk_set.dmss)
@@ -164,7 +181,9 @@ def train(model, ema, gamma, dataloader, noise_scheduler, optimizer, lr_schedule
             drug_cond = de,
             prot_cond = pe,
             pk = noisy_pk,
-            dti = noisy_dti
+            dti = noisy_dti,
+            drug_dki = ddki,
+            target_dki = tdki
         )
         #noise_pred = pk_noise_pred if pk_noise_pred is not None else dti_noise_pred
 
@@ -216,6 +235,8 @@ def evaluate(
             pe = batch['pe'].to(device).float() if 'pe' in batch else None
             pk = batch['pk'].to(device).float() if 'pk' in batch else None
             dti = batch['dti'].to(device).float() if 'dti' in batch else None
+            ddki = batch['dd'].to(device).float() if 'dd' in batch else None
+            tdki = batch['td'].to(device).float() if 'td' in batch else None
             bs = de.shape[0]
 
             ys_pk = None
@@ -249,6 +270,8 @@ def evaluate(
                 pe,
                 ys_pk,
                 ys_dti,
+                drug_dki = ddki,
+                target_dki = tdki,
                 num_inference_steps=n_inference_timesteps,
                 eta=0.01,
                 use_clipped_model_output=True,

@@ -59,8 +59,9 @@ class DTIDataset(Dataset):
         path, 
         drug_embeddings_path, 
         prot_embedding_path,
-        pk_transform = None,
-        dti_transform = None
+        dti_transform = None,
+        drug_dki = None,
+        target_dki = None
     ) -> None:
         super().__init__()
 
@@ -120,14 +121,24 @@ class DTIDataset(Dataset):
 
         self.dataset = []
         for i, gt in enumerate(zip(*[v for _,v in vlists.items()])):
-            self.dataset.append({
+            entry = {
                 "sm": smiles[i],
                 "tg": proteins[i],
                 "de": drug_embeddings[i],
                 "pe": prot_embeddings[i],
                 "ma": nullmask[i],
-                "dti": np.array(gt)
-            })
+                "dti": np.array(gt),
+            }
+
+            if drug_dki is not None:
+                entry["dd"] = drug_dki[smiles[i]]
+
+            if target_dki is not None:
+                if proteins[i] not in target_dki:
+                    continue
+                entry["td"] = target_dki[proteins[i]]
+
+            self.dataset.append(entry)
         print(len(self.dataset))
     
     def __len__(self):

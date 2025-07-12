@@ -113,7 +113,9 @@ class SDT(nn.Module):
         dim, 
         depth, 
         heads, 
-        mlp_dim, 
+        mlp_dim,
+        drug_dki_size = 768,
+        target_dki_size = 1024,
         pool = 'cls', 
         dim_head = 64, 
         dropout = 0., 
@@ -142,10 +144,24 @@ class SDT(nn.Module):
             nn.LayerNorm(dim),
         )
 
+        self.to_drug_dki_embedding = nn.Sequential(
+            nn.Linear(drug_dki_size, dim),
+            nn.SiLU(),
+            nn.Linear(dim, dim),
+            nn.LayerNorm(dim),
+        )
+
         self.to_prot_patch_embedding = nn.Sequential(
             Rearrange('b (h p) -> b h p', p = patch_size),
             nn.LayerNorm(prot_patch_dim),
             nn.Linear(prot_patch_dim, dim),
+            nn.LayerNorm(dim),
+        )
+
+        self.to_drug_target_embedding = nn.Sequential(
+            nn.Linear(target_dki_size, dim),
+            nn.SiLU(),
+            nn.Linear(dim, dim),
             nn.LayerNorm(dim),
         )
 
@@ -183,6 +199,7 @@ class SDT(nn.Module):
         dti=None,
         prot_cond=None,
         drug_dki=None,
+        target_dki=None,
     ):
         if not torch.is_tensor(timesteps):
             timesteps = torch.tensor([timesteps],
@@ -195,14 +212,20 @@ class SDT(nn.Module):
         t_emb = self.time_embedding(t_emb).unsqueeze(1)
 
         drug_x = self.to_drug_patch_embedding(drug_cond)
+        if drug_dki is not None:
+            drug_embedding = self.to_drug_dki_embedding(drug_dki).unsqueeze(1)
+            drug_x = torch.cat((drug_embedding, drug_x), dim=1)
         
-
         pred_dti = None
         if prot_cond is not None and dti is not None:
             b, n, _ = drug_x.shape
             drug_x += self.drug_pos_embedding[:, :n]
 
             prot_x = self.to_prot_patch_embedding(prot_cond)
+            if target_dki is not None:
+                target_embedding = self.to_drug_target_embedding(target_dki).unsqueeze(1)
+                prot_x = torch.cat((target_embedding, prot_x), dim=1)
+
             dti_y = self.to_dti_y(dti).unsqueeze(1)
             b, n, _ = prot_x.shape
 

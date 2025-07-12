@@ -153,6 +153,8 @@ class DDIMScheduler:
                  prot_cond,
                  pk,
                  dti,
+                 drug_dki = None,
+                 target_dki = None,
                  generator=None,
                  eta=1.0,
                  use_clipped_model_output=False,
@@ -178,7 +180,9 @@ class DDIMScheduler:
                 drug_cond = drug_cond,
                 prot_cond = prot_cond,
                 pk = pk,
-                dti = dti
+                dti = dti,
+                drug_dki = drug_dki,
+                target_dki = target_dki
             )
 
             # 2. predict previous mean of ys x_t-1 and add variance depending on eta

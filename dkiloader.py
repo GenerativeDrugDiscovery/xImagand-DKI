@@ -1,80 +1,47 @@
 import pandas as pd
 import numpy as np
 import pickle
+from tdc.multi_pred import DTI
 from tqdm import tqdm
+
+def get_splits(data):
+    split = data.get_split()
+    split = [split['train'], split['valid'], split['test']]
+    split = pd.concat(split)
+    return split
 
 class LoadDKI():
     def __init__(
         self,
-        data_df,
-        dti_dict
     ):
-        self.df = data_df
-        self.dti_dict = dti_dict
+        dti_names = [
+            'BindingDB_Kd',
+            'BindingDB_IC50',
+            'BindingDB_Ki'
+        ]
 
-    def _drug_map(self, mapping_files):
+        self.dti_dict = {}
+        for name in dti_names:
+            data = DTI(name=name, path=self.data_dir)
+            data.convert_to_log(form = 'binding')
+            self.dti_dict[name] = get_splits(data)
+    
+    def get_drug_dki(self, drug_file):
+        pk_df = pd.read_csv("./data/xtended_data_all.csv")
+        dti_df = pd.read_csv("./data/xtended_dti_data_all.csv")
+
+        all_smiles = list(set(pk_df['Drug'].values.tolist() + dti_df['Drug'].values.tolist()))
+
+        data = np.load(drug_file)
+
+        print(len(all_smiles), " == ", len(data))
+
         drug_map = {}
-        nan = 0
-        for f in mapping_files:
-            f = pd.read_csv(f)
-            for k,v in zip(f["SMILES"], f["CID"]):
-                try:
-                    drug_map[k] = int(v)
-                except:
-                    nan += 1
+        for i, emb in enumerate(data):
+            drug_map[all_smiles[i]] = emb
 
-        for df in self.dti_dict.values():
-            for k, v in zip(df["Drug"], df["Drug_ID"]):
-                if k not in drug_map:
-                    if pd.notna(v):
-                        drug_map[k] = int(v)
-                    else:
-                        nan += 1
         return drug_map
 
-    def get_drug_dki(self, mapping_files, drug_files, log_cols, cols):
-        # create the mapping files for missing drugs
-        drug_map = self._drug_map(mapping_files)
-        
-        # open up and load each of the drug files
-        drug_property_map = {}
-        for f in drug_files:
-            f = pd.read_csv(f)
-            for _,row in f.iterrows():
-                drug_property_map[int(row["CID"])] = {
-                    k: np.log(v) if k in log_cols else v
-                    for k, v in row.items() if k in cols
-                }
-
-        # create the smiles property map
-        smiles_property_map = {}
-        for smiles, cid in drug_map.items():
-            if cid in drug_property_map:
-                smiles_property_map[smiles] = drug_property_map[cid]
-        
-        # Generate the drug dki data
-        headers = smiles_property_map[smiles].keys()
-        drug_list = self.df["Drug"].values
-
-        df = {
-            "Drug": drug_list,
-        }
-        for smile in tqdm(drug_list):
-            if smile in smiles_property_map:
-                for k,v in smiles_property_map[smile].items():
-                    if k not in df:
-                        df[k] = []
-                    # TODO: Better handle bad values
-                    if np.isfinite(v): 
-                        df[k].append(v)
-                    else:
-                        df[k].append(0)
-                        
-            else:
-                for k in headers:
-                    df[k].append(0)
-        return pd.DataFrame(data = df)
-        
     def get_target_dki(self, target_file):
         prot_map = {}
         for _,v in self.dti_dict.items():

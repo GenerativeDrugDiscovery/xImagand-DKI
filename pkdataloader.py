@@ -45,7 +45,7 @@ class PKDataset(Dataset):
         path, 
         embeddings_path,
         pk_transform = None,
-        dti_transform = None
+        drug_dki = None
     ) -> None:
         super().__init__()
 
@@ -103,12 +103,18 @@ class PKDataset(Dataset):
 
         self.dataset = []
         for i, gt in enumerate(zip(*[v for _,v in vlists.items()])):
-            self.dataset.append({
+            entry = {
                 "sm": smiles[i],
                 "de": drug_embeddings[i],
                 "ma": nullmask[i],
                 "pk": np.array(gt)
-            })
+            }
+
+            if drug_dki is not None:
+                entry["dd"] = drug_dki[smiles[i]]
+
+            self.dataset.append(entry)
+
         print(len(self.dataset))
     
     def __len__(self):
