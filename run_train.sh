@@ -1,6 +1,6 @@
-python train.py \
-    --save_dir "./output/dti_pk_gaussian_no_dki/" \
-    --num_epochs 100 \
+tsp python train.py \
+    --save_dir "./output/dti_pk_gaussian_dki/" \
+    --num_epochs 300 \
     --transform "gaussian" \
     --embed_model "t5" \
     --data_type "both" \
