@@ -191,7 +191,7 @@ class SDT(nn.Module):
             nn.LayerNorm(dim)
         )
 
-        self.drug_pos_embedding = nn.Parameter(torch.randn(1, num_drug_patches + 2, dim))
+        self.drug_pos_embedding = nn.Parameter(torch.randn(1, num_drug_patches + num_prot_patches + 2, dim))
         self.prot_pos_embedding = nn.Parameter(torch.randn(1, num_prot_patches + 2, dim))
         #self.cls_token = nn.Parameter(torch.randn(1, 1, dim))
         self.dropout = nn.Dropout(emb_dropout)
@@ -225,17 +225,18 @@ class SDT(nn.Module):
         t_emb = sinusoidal_embedding(timesteps, self.timestep_input_dim)
         t_emb = self.time_embedding(t_emb).unsqueeze(1)
 
-        
-        
+        drug_pk_x = self.to_pk_drug_patch_embedding(drug_cond)
+        drug_dti_x = self.to_dti_drug_patch_embedding(drug_cond)
+
         pred_dti = None
         if prot_cond is not None and dti is not None:
-            drug_x = self.to_dti_drug_patch_embedding(drug_cond)
+            
+            drug_x = torch.cat((drug_dti_x, drug_pk_x.clone().detach()), dim=1)
             if drug_dki is not None:
                 drug_embedding = self.to_drug_dti_dki_embedding(drug_dki).unsqueeze(1)
                 drug_x = torch.cat((drug_embedding, drug_x), dim=1)
 
             b, n, _ = drug_x.shape
-            
             drug_x += self.drug_pos_embedding[:, :n]
 
             prot_x = self.to_prot_patch_embedding(prot_cond)
@@ -261,7 +262,10 @@ class SDT(nn.Module):
         
         pred_pk = None
         if drug_cond is not None and pk is not None:
-            drug_x = self.to_pk_drug_patch_embedding(drug_cond)
+            
+            #drug_x = torch.cat((drug_pk_x, drug_dti_x.detach().clone()), dim=1)
+            drug_x = drug_pk_x
+
             if drug_dki is not None:
                 drug_embedding = self.to_drug_pk_dki_embedding(drug_dki).unsqueeze(1)
                 drug_x = torch.cat((drug_embedding, drug_x), dim=1)

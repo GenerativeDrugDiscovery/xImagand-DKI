@@ -52,6 +52,9 @@ parser.add_argument('--embed_model', choices=[
 
 args = parser.parse_args()
 
+if not os.path.exists(args.save_dir):
+    os.makedirs(args.save_dir)
+
 noise = args.transform
 pk_transform, dti_transform = None, None
 if args.transform == "gaussian":
@@ -126,7 +129,7 @@ model = SDT(
     prot_cond_size = 1024,
     pk_y_dim = 12,
     dti_y_dim = 3,
-    patch_size = 16,
+    patch_size = 32,
     dim = 256,
     depth = 12,
     heads = 16,
@@ -239,6 +242,10 @@ def evaluate(
             tdki = batch['td'].to(device).float() if 'td' in batch else None
             bs = de.shape[0]
 
+            tg = ["None"] * len(sm)
+            if 'tg' in batch:
+                tg = batch['tg']
+
             ys_pk = None
             ys_dti = None
             if pk is not None:
@@ -290,12 +297,14 @@ def evaluate(
                 dtis = list(gen_dti.cpu().numpy())
 
             for i, s in enumerate(sm):
+                k = "{},{}".format(s, tg[i])
+
                 pk = pk_transform.inverse_transform((np.array(pks[i])*5.1993).reshape(1,-1))[0] if pk_transform is not None else pks[i]
                 v = pk
                 if gen_dti is not None:
-                    dti = dti_transform.inverse_transform((np.array(dtis[i])*5.125).reshape(1,-1))[0] if dti_transform is not None else dtis[i]
+                    dti = dti_transform.inverse_transform((np.array(dtis[i])*5.1993).reshape(1,-1))[0] if dti_transform is not None else dtis[i]
                     v = np.concatenate([pk, dti], axis = 0)
-                vals[s] = v
+                vals[k] = v
 
             before_mse_pk += raw_pk_mse 
             before_mse_dti += raw_dti_mse
@@ -306,7 +315,8 @@ def evaluate(
     with open(args.save_dir+'{}_{}_dict.csv'.format(name, e), 'w') as csv_file:  
         writer = csv.writer(csv_file)
         for key, value in vals.items():
-            writer.writerow([key, value])
+            s,t = key.split(",")
+            writer.writerow([s, t, value])
 
     return (running_mse_pk + running_mse_dti) / global_step, \
            (before_mse_pk + before_mse_dti) / global_step, \
@@ -354,7 +364,7 @@ for e in range(args.num_epochs):
 
         loss /= 51
 
-    if (e % 10 == 0) and (e > 0):
+    if (e % 5 == 0) and (e > 0):
 
         if args.data_type == "pk":
             mse, bmse, pkmse, dtibmse = evaluate("pk", e, ema, pk_valloader, ns, args.n_inference_timesteps, pk_transform, dti_transform)
@@ -365,7 +375,7 @@ for e in range(args.num_epochs):
                 mse, bmse, pkmse, _ = evaluate("pk", e, ema, pk_valloader, ns, args.n_inference_timesteps, pk_transform, dti_transform)
                 mse, bmse, _, dtibmse = evaluate("dti", e, ema, dti_valloader, ns, args.n_inference_timesteps, pk_transform, dti_transform)
 
-            if e % 50 == 0:
+            if e % 30 == 0:
                 mse, bmse, _, dtibmse = evaluate("dti_test", e, ema, dti_testloader, ns, args.n_inference_timesteps, pk_transform, dti_transform)
 
         print(e, "avgloss {}, avgvalmse {}, beforemse: {}, {}, {}".format(loss, mse, bmse, pkmse, dtibmse))
