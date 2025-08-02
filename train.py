@@ -364,7 +364,7 @@ for e in range(args.num_epochs):
 
         loss /= 51
 
-    if (e % 5 == 0) and (e > 0):
+    if (e % 1 == 0) and (e > 0):
 
         if args.data_type == "pk":
             mse, bmse, pkmse, dtibmse = evaluate("pk", e, ema, pk_valloader, ns, args.n_inference_timesteps, pk_transform, dti_transform)
@@ -391,6 +391,7 @@ for e in range(args.num_epochs):
 
         if mse < best_mse:
             best_mse = mse
+            _, _, _, _ = evaluate("dti_best", e, ema, dti_testloader, ns, args.n_inference_timesteps, pk_transform, dti_transform)
             torch.save({
                 'e': e,
                 'ema_model': ema.ema_model.state_dict(),
