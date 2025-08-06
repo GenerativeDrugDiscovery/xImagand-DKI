@@ -30,7 +30,7 @@ parser.add_argument('--warmup', dest='warmup', type=int, default=200)
 parser.add_argument('--n_timesteps', dest='n_timesteps', type=int, default=2000)
 parser.add_argument('--n_inference_timesteps', dest='n_inference_timesteps', type=int, default=150)
 parser.add_argument('--num_epochs', dest='num_epochs', type=int, default=3000)
-parser.add_argument('--batch_size', dest='batch_size', type=int, default=512)
+parser.add_argument('--batch_size', dest='batch_size', type=int, default=64)
 parser.add_argument('--gamma', dest='gamma', type=float, default=0.994)
 
 parser.add_argument('--data_dir', dest='data_dir', type=str, default='./data')
@@ -354,7 +354,7 @@ for e in range(args.num_epochs):
     elif args.data_type == "dti":
         loss = train(model, ema, args.gamma, dti_trainloader, ns, optimizer, lr_scheduler)
     else:
-        for _ in range(50):
+        for _ in range(25):
             pk_loss = train(model, ema, args.gamma, pk_trainloader, ns, optimizer, lr_scheduler)
             print(e, "pk_avgloss {}".format(pk_loss))
             loss += pk_loss
@@ -362,7 +362,7 @@ for e in range(args.num_epochs):
         print(e, "dti_avgloss {}".format(dti_loss))
         loss += dti_loss
 
-        loss /= 51
+        loss /= 26
 
     if (e % 3 == 0) and (e > 0):
 

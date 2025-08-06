@@ -155,6 +155,7 @@ class PKDataloader:
             self._prune_herg()
 
         if not os.path.exists(self.drug_embed_file_name):
+            self.df = pd.read_csv(self.save_data_file_name)
             self._generate_embeddings()
 
         self.dataset = PKDataset(
