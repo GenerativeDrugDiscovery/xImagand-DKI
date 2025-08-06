@@ -43,7 +43,7 @@ def ttest_vs(res1, res2, name):
     print(tt_r2)
     print(tt_pcc)
 
-def print_res(i, res, name):
+def print_res(res, name):
     mse, rmse, mae, r2, pcc = np.average(res[:,0]), \
     np.average(res[:,1]), \
     np.average(res[:,2]), \
@@ -162,14 +162,18 @@ if args.pk:
         'Clearance_Microsome_AZ',
     ]
 
-gt = pd.read_csv(args.data_path).drop(labels=['Drug', 'Target'], axis=1)
+labels = ['Drug']
+if args.dti:
+    labels = ['Drug', 'Target']
+
+gt = pd.read_csv(args.data_path).drop(labels=labels, axis=1)
 f = pd.read_csv(args.data_path)
 vlists = {
     col: f[col].values for col in cols
 }
-vlists = {
-    k: norm(v) for k,v in vlists.items()
-}
+# vlists = {
+#     k: norm(v) for k,v in vlists.items()
+# }
 inmask = remove_outliers([v for _,v in vlists.items()])
 vlists = {
     k: v[inmask] for k,v in vlists.items()
@@ -183,7 +187,7 @@ filename = args.pred_path
 vals = pd.read_csv(filename).values
 
 smiles_vs = []
-preds = {i:[] for i in range(len(gt.columns))}
+preds = {i:[] for i in range(len(cols))}
 for v in tqdm(vals):
     v[-1] = [float(s) for s in v[-1].split("[")[1].split("]")[0].split(" ") if s != '']
     
@@ -200,23 +204,32 @@ for v in tqdm(vals):
         for i, val in enumerate(v[-1][-3:]):
             preds[i].append(val)
 
+vlists = {
+    k: norm(v) for k,v in vlists.items()
+}
+
+preds = {
+    k: norm(np.array(v)) for k,v in preds.items()
+}
+
 fvlists = {
-    i: v for i, (col,v) in zip(range(len(gt.columns)), vlists.items())
+    i: v for i, (col,v) in zip(range(len(cols)), vlists.items())
 }
 smiles_vs = set(smiles_vs)
 
-if args.pk:
+if args.dti:
     filtered_gt = [True if "{},{}".format(s,t) in smiles_vs else False for s,t in zip(drugs,targets)]
 else:
     filtered_gt = [True if s in smiles_vs else False for s in drugs]
 
 vlists = {
-    i: v[filtered_gt] for i, (col,v) in zip(range(len(gt.columns)), vlists.items())
+    i: v[filtered_gt] for i, (col,v) in zip(range(len(cols)), vlists.items())
 }
 
-fpreds = {i:[] for i in range(len(gt.columns))}
-fts = {i:[] for i in range(len(gt.columns))}
-print(fpreds, gt.columns)
+print(len(cols))
+fpreds = {i:[] for i in range(len(cols))}
+fts = {i:[] for i in range(len(cols))}
+print(fpreds, cols)
 for i, p in fpreds.items():
     vs = np.array(fvlists[i])
     fts[i] = np.isnan(vs) == False
@@ -224,7 +237,7 @@ for i, p in fpreds.items():
 
 print(fpreds[0][:10])
 
-ts = {i:[] for i in range(len(gt.columns))}
+ts = {i:[] for i in range(len(cols))}
 print(ts)
 for i, p in preds.items():
     vs = vlists[i]
@@ -240,12 +253,12 @@ demb = np.load(args.drug_path)[inmask]
 fdemb = demb[filtered_gt]
 
 if args.dti:    
-    for i in range(3):
+    for i in range(9,12):
         temb = np.load(args.prot_path)[inmask]
         cemb = np.concatenate((demb, temb), axis=-1)
         fcemb = cemb[filtered_gt]
         test(i, 10, train_and_evaluate, cemb, fcemb, xtra=False)
 
 if args.pk:
-    for i in range(3,12):
+    for i in range(0,9):
         test(i, 10, train_and_evaluate, demb, fdemb, xtra=False)
