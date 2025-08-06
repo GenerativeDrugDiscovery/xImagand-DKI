@@ -180,6 +180,7 @@ class DTIDataloader:
             self._build_dataset()
 
         if not os.path.exists(self.drug_embed_file_name) or not os.path.exists(self.prot_embed_file_name):
+            self.dti_df = pd.read_csv(self.save_data_file_name)
             self._generate_embeddings()
 
         self.dataset = DTIDataset(
