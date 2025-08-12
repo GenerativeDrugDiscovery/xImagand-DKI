@@ -144,6 +144,20 @@ class SDT(nn.Module):
             nn.LayerNorm(dim),
         )
 
+        self.pk_to_dti_drug_emb = nn.Sequential(
+            nn.Linear(dim, dim),
+            nn.SiLU(),
+            nn.Linear(dim, dim),
+            nn.LayerNorm(dim),
+        )
+
+        self.dti_to_pk_drug_emb = nn.Sequential(
+            nn.Linear(dim, dim),
+            nn.SiLU(),
+            nn.Linear(dim, dim),
+            nn.LayerNorm(dim),
+        )
+
         self.to_dti_drug_patch_embedding = nn.Sequential(
             Rearrange('b (h p) -> b h p', p = patch_size),
             nn.LayerNorm(drug_patch_dim),
@@ -191,8 +205,10 @@ class SDT(nn.Module):
             nn.LayerNorm(dim)
         )
 
-        self.drug_pos_embedding = nn.Parameter(torch.randn(1, num_drug_patches + num_prot_patches + 2, dim))
-        self.prot_pos_embedding = nn.Parameter(torch.randn(1, num_prot_patches + 2, dim))
+        # y_in + pk_drug_cond + dti_drug_cond + drug_dki + prot_cond + prot_dki
+        self.pk_pos_embedding = nn.Parameter(torch.randn(1, 2*num_drug_patches + num_prot_patches + 3, dim))
+        self.dti_pos_embedding = nn.Parameter(torch.randn(1, 2*num_drug_patches + num_prot_patches + 3, dim))
+
         #self.cls_token = nn.Parameter(torch.randn(1, 1, dim))
         self.dropout = nn.Dropout(emb_dropout)
 
@@ -231,29 +247,24 @@ class SDT(nn.Module):
         pred_dti = None
         if prot_cond is not None and dti is not None:
             
-            drug_x = torch.cat((drug_dti_x, drug_pk_x.clone().detach()), dim=1)
+            drug_pk_x = self.pk_to_dti_drug_emb(drug_pk_x.clone().detach())
+            drug_x = torch.cat((drug_dti_x, drug_pk_x), dim=1)
             if drug_dki is not None:
                 drug_embedding = self.to_drug_dti_dki_embedding(drug_dki).unsqueeze(1)
                 drug_x = torch.cat((drug_embedding, drug_x), dim=1)
-
-            b, n, _ = drug_x.shape
-            drug_x += self.drug_pos_embedding[:, :n]
-
+            
             prot_x = self.to_prot_patch_embedding(prot_cond)
             if target_dki is not None:
                 target_embedding = self.to_drug_target_embedding(target_dki).unsqueeze(1)
                 prot_x = torch.cat((target_embedding, prot_x), dim=1)
 
-            dti_y = self.to_dti_y(dti).unsqueeze(1)
-            b, n, _ = prot_x.shape
-
-            prot_x = torch.cat((dti_y, prot_x), dim=1)
-            prot_x += self.prot_pos_embedding[:, :(n + 1)]
-            
             # Combine drug and dti
-            dti_x = torch.cat((drug_x, prot_x), dim=1)
-            dti_x = self.dropout(dti_x)
+            dti_y = self.to_dti_y(dti).unsqueeze(1)
+            dti_x = torch.cat((dti_y, drug_x, prot_x), dim=1)
 
+            # pos_embeddings
+            _, n, _ = dti_x.shape
+            dti_x += self.dti_pos_embedding(:,:n)
             dti_x = self.dti_transformer(dti_x, t_emb)
             dti_x = dti_x.mean(dim = 1) if self.pool == 'mean' else dti_x[:, 0]
             dti_x = self.dti_mlp_head(dti_x)
@@ -263,20 +274,19 @@ class SDT(nn.Module):
         pred_pk = None
         if drug_cond is not None and pk is not None:
             
-            #drug_x = torch.cat((drug_pk_x, drug_dti_x.detach().clone()), dim=1)
-            drug_x = drug_pk_x
-
+            drug_dti_x = self.dti_to_pk_drug_emb(drug_dti_x.clone().detach())
+            drug_x = torch.cat((drug_pk_x, drug_dti_x), dim=1)
             if drug_dki is not None:
                 drug_embedding = self.to_drug_pk_dki_embedding(drug_dki).unsqueeze(1)
                 drug_x = torch.cat((drug_embedding, drug_x), dim=1)
 
-            b, n, _ = drug_x.shape
-
+            # concatenate
             pk_y = self.to_pk_y(pk).unsqueeze(1)
             drug_x = torch.cat((pk_y, drug_x), dim=1)
-            drug_x += self.drug_pos_embedding[:, :n+1]
-            drug_x = self.dropout(drug_x)
 
+            # add pos embedding
+            _, n, _ = drug_x.shape
+            drug_x += self.pk_pos_embedding[:, :n]
             pk_x = self.pk_transformer(drug_x, t_emb)
             pk_x = pk_x.mean(dim = 1) if self.pool == 'mean' else pk_x[:, 0]
             pk_x = self.pk_mlp_head(pk_x)
