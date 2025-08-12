@@ -30,7 +30,7 @@ parser.add_argument('--warmup', dest='warmup', type=int, default=200)
 parser.add_argument('--n_timesteps', dest='n_timesteps', type=int, default=2000)
 parser.add_argument('--n_inference_timesteps', dest='n_inference_timesteps', type=int, default=150)
 parser.add_argument('--num_epochs', dest='num_epochs', type=int, default=3000)
-parser.add_argument('--batch_size', dest='batch_size', type=int, default=64)
+parser.add_argument('--batch_size', dest='batch_size', type=int, default=256)
 parser.add_argument('--gamma', dest='gamma', type=float, default=0.994)
 
 parser.add_argument('--data_dir', dest='data_dir', type=str, default='./data')
@@ -119,7 +119,12 @@ dti_trainloader = torch.utils.data.DataLoader(dti_trainset, batch_size=args.batc
 dti_valloader = torch.utils.data.DataLoader(dti_valset, batch_size=args.batch_size//2, shuffle=True)  
 dti_testloader = torch.utils.data.DataLoader(dti_testset, batch_size=args.batch_size//2, shuffle=True)
 
-steps_per_epoch = len(pk_trainset) + len(dti_trainset)
+if args.data_type == "pk":
+    steps_per_epoch = len(pk_trainset) 
+elif args.data_type == "dti":
+    steps_per_epoch = len(dti_trainset)
+else:
+    steps_per_epoch = len(dti_trainset) + 50 * len(pk_trainset) 
 
 device = "cuda"
 
@@ -129,7 +134,7 @@ model = SDT(
     prot_cond_size = 1024,
     pk_y_dim = 12,
     dti_y_dim = 3,
-    patch_size = 32,
+    patch_size = 16,
     dim = 256,
     depth = 12,
     heads = 16,
@@ -354,17 +359,24 @@ for e in range(args.num_epochs):
     elif args.data_type == "dti":
         loss = train(model, ema, args.gamma, dti_trainloader, ns, optimizer, lr_scheduler)
     else:
-        for _ in range(25):
+        for pk_e in range(50):
             pk_loss = train(model, ema, args.gamma, pk_trainloader, ns, optimizer, lr_scheduler)
             print(e, "pk_avgloss {}".format(pk_loss))
             loss += pk_loss
+
+            # if (pk_e % 5 == 0) and (pk_e > 0):
+            #     mse, bmse, pkmse, dtibmse = evaluate(f"pk_partial_{pk_e}", e, ema, pk_valloader, ns, args.n_inference_timesteps, pk_transform, dti_transform)
+            #     print(e, "pk_partial avgloss {}, avgvalmse {}, beforemse: {}, {}, {}".format(loss, mse, bmse, pkmse, dtibmse))
+
+        mse, bmse, pkmse, dtibmse = evaluate(f"pk_partial_{pk_e}", e, ema, pk_valloader, ns, args.n_inference_timesteps, pk_transform, dti_transform)
+        print(e, "pk_partial avgloss {}, avgvalmse {}, beforemse: {}, {}, {}".format(loss, mse, bmse, pkmse, dtibmse))
         dti_loss = train(model, ema, args.gamma, dti_trainloader, ns, optimizer, lr_scheduler)
         print(e, "dti_avgloss {}".format(dti_loss))
         loss += dti_loss
 
-        loss /= 26
+        loss /= 51
 
-    if (e % 3 == 0) and (e > 0):
+    if (e % 10 == 0) and (e > 0):
 
         if args.data_type == "pk":
             mse, bmse, pkmse, dtibmse = evaluate("pk", e, ema, pk_valloader, ns, args.n_inference_timesteps, pk_transform, dti_transform)
@@ -375,7 +387,7 @@ for e in range(args.num_epochs):
                 mse, bmse, pkmse, _ = evaluate("pk", e, ema, pk_valloader, ns, args.n_inference_timesteps, pk_transform, dti_transform)
                 mse, bmse, _, dtibmse = evaluate("dti", e, ema, dti_valloader, ns, args.n_inference_timesteps, pk_transform, dti_transform)
 
-            if e % 15 == 0:
+            if e % 50 == 0:
                 mse, bmse, _, dtibmse = evaluate("dti_test", e, ema, dti_testloader, ns, args.n_inference_timesteps, pk_transform, dti_transform)
 
         print(e, "avgloss {}, avgvalmse {}, beforemse: {}, {}, {}".format(loss, mse, bmse, pkmse, dtibmse))
