@@ -30,7 +30,7 @@ parser.add_argument('--warmup', dest='warmup', type=int, default=200)
 parser.add_argument('--n_timesteps', dest='n_timesteps', type=int, default=2000)
 parser.add_argument('--n_inference_timesteps', dest='n_inference_timesteps', type=int, default=150)
 parser.add_argument('--num_epochs', dest='num_epochs', type=int, default=3000)
-parser.add_argument('--batch_size', dest='batch_size', type=int, default=256)
+parser.add_argument('--batch_size', dest='batch_size', type=int, default=516)
 parser.add_argument('--gamma', dest='gamma', type=float, default=0.994)
 
 parser.add_argument('--data_dir', dest='data_dir', type=str, default='./data')
@@ -404,7 +404,7 @@ for e in range(args.num_epochs):
         if mse < best_mse:
             best_mse = mse
 
-            if e>10:
+            if e>10 and args.data_type != "pk":
                 _, _, _, _ = evaluate("dti_best", e, ema, dti_testloader, ns, args.n_inference_timesteps, pk_transform, dti_transform)
             torch.save({
                 'e': e,

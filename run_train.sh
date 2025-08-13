@@ -5,7 +5,7 @@ case "$1" in
         echo "Training PK..."
         tsp python train.py \
             --save_dir "./output/pk_gaussian_no_dki/" \
-            --num_epochs 100 \
+            --num_epochs 3000 \
             --transform "gaussian" \
             --embed_model "t5" \
             --data_type "pk" 

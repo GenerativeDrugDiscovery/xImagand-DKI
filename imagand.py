@@ -205,16 +205,10 @@ class SDT(nn.Module):
             nn.LayerNorm(dim)
         )
 
-<<<<<<< HEAD
         # y_in + pk_drug_cond + dti_drug_cond + drug_dki + prot_cond + prot_dki
         self.pk_pos_embedding = nn.Parameter(torch.randn(1, 2*num_drug_patches + num_prot_patches + 3, dim))
         self.dti_pos_embedding = nn.Parameter(torch.randn(1, 2*num_drug_patches + num_prot_patches + 3, dim))
 
-=======
-        self.pk_drug_pos_embedding = nn.Parameter(torch.randn(1, num_drug_patches + num_prot_patches + 2, dim))
-        self.dti_drug_pos_embedding = nn.Parameter(torch.randn(1, num_drug_patches + num_prot_patches + 2, dim))
-        self.prot_pos_embedding = nn.Parameter(torch.randn(1, num_prot_patches + 2, dim))
->>>>>>> f268b78460912b4ea2994d0824b74c55e480294e
         #self.cls_token = nn.Parameter(torch.randn(1, 1, dim))
         self.dropout = nn.Dropout(emb_dropout)
 
@@ -270,7 +264,7 @@ class SDT(nn.Module):
 
             # pos_embeddings
             _, n, _ = dti_x.shape
-            dti_x += self.dti_pos_embedding(:,:n)
+            dti_x += self.dti_pos_embedding[:,:n]
             dti_x = self.dti_transformer(dti_x, t_emb)
             dti_x = dti_x.mean(dim = 1) if self.pool == 'mean' else dti_x[:, 0]
             dti_x = self.dti_mlp_head(dti_x)
@@ -280,8 +274,9 @@ class SDT(nn.Module):
         pred_pk = None
         if drug_cond is not None and pk is not None:
             
-            drug_dti_x = self.dti_to_pk_drug_emb(drug_dti_x.clone().detach())
-            drug_x = torch.cat((drug_pk_x, drug_dti_x), dim=1)
+            # drug_dti_x = self.dti_to_pk_drug_emb(drug_dti_x.clone().detach())
+            # drug_x = torch.cat((drug_pk_x, drug_dti_x), dim=1)
+            drug_x = drug_pk_x
             if drug_dki is not None:
                 drug_embedding = self.to_drug_pk_dki_embedding(drug_dki).unsqueeze(1)
                 drug_x = torch.cat((drug_embedding, drug_x), dim=1)
