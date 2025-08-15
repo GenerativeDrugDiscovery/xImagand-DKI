@@ -24,6 +24,7 @@ parser.add_argument('--data_path', dest='data_path', type=str, default=None)
 parser.add_argument('--drug_path', dest='drug_path', type=str, default=None)
 parser.add_argument('--prot_path', dest='prot_path', type=str, default=None)
 
+parser.add_argument('--cgan', action='store_true', default=False)
 parser.add_argument('--dti', action='store_true', default=False)
 parser.add_argument('--pk', action='store_true', default=False)
 
@@ -101,6 +102,13 @@ def test(i, iter, fn, embedding, fembedding, xtra=False):
         fr_X_train, fr_X_test, fr_y_train, fr_y_test = train_test_split(
             embedding[fts[i]],
             np.array(fpreds[i]), train_size=0.5)
+
+        if args.dti:
+            fr_X_train = fr_X_train[:50000]
+            fr_y_train = fr_y_train[:50000]
+
+            fr_X_test = fr_X_test[:50000]
+            fr_y_test = fr_y_test[:50000]
 
         r_X_train_x, r_X_test_x, r_y_train, r_y_test = train_test_split(
             xs[t],
@@ -253,7 +261,7 @@ demb = np.load(args.drug_path)[inmask]
 fdemb = demb[filtered_gt]
 
 if args.dti:    
-    for i in range(9,12):
+    for i in range(0,3):
         temb = np.load(args.prot_path)[inmask]
         cemb = np.concatenate((demb, temb), axis=-1)
         fcemb = cemb[filtered_gt]

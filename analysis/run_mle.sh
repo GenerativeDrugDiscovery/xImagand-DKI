@@ -1,37 +1,45 @@
-# Compare between drug DKI for PK prediction
 python dti_pk_mle.py \
-    --pred_path "/home/bhux/research/xImagand-DKI-Experimental/output/pk_gaussian_no_dki/pk_790_dict.csv" \
-    --data_path "/home/bhux/research/xImagand-DKI-Experimental/data/xtended_data_all.csv" \
-    --drug_path "/home/bhux/research/xImagand-DKI-Experimental/data/xtended_emb_all_t5.npy" \
-    --prot_path "/home/bhux/research/xImagand-DKI-Experimental/data/xtended_dti_prot_emb_all_prot_bert.npy" \
-    --pk \
-    2>&1 | tee pk_gaussian_no_dki.txt
+    --pred_path "/home/bhux/workplace/xImagand-DKI-Experimental/output/cgan/10_dict.csv" \
+    --data_path "/home/bhux/workplace/xImagand-DKI-Experimental/data/xtended_dti_data_all.csv" \
+    --drug_path "/home/bhux/workplace/xImagand-DKI-Experimental/data/xtended_dti_drug_emb_all_t5.npy" \
+    --prot_path "/home/bhux/workplace/xImagand-DKI-Experimental/data/xtended_dti_prot_emb_all_prot_bert.npy" \
+    --dti \
+    2>&1 | tee dti_cgan.txt
+
+# Compare between drug DKI for PK prediction
+# python dti_pk_mle.py \
+#     --pred_path "/home/bhux/workplace/xImagand-DKI-Experimental/output/pk_gaussian_d_dki/pk_800_dict.csv" \
+#     --data_path "/home/bhux/workplace/xImagand-DKI-Experimental/data/xtended_data_all.csv" \
+#     --drug_path "/home/bhux/workplace/xImagand-DKI-Experimental/data/xtended_emb_all_t5.npy" \
+#     --prot_path "/home/bhux/workplace/xImagand-DKI-Experimental/data/xtended_dti_prot_emb_all_prot_bert.npy" \
+#     --pk \
+#     2>&1 | tee pk_gaussian_d_dki.txt
 
 # Idea: Add in fingerprint embeddings too?
-python dti_pk_mle.py \ 
-    --pred_path "/home/bhux/research/xImagand-DKI-Experimental/output/pk_gaussian_d_dki/pk_650_dict.csv" \
-    --data_path "/home/bhux/research/xImagand-DKI-Experimental/data/xtended_data_all.csv" \
-    --drug_path "/home/bhux/research/xImagand-DKI-Experimental/data/xtended_emb_all_t5.npy" \
-    --prot_path "/home/bhux/research/xImagand-DKI-Experimental/data/xtended_dti_prot_emb_all_prot_bert.npy" \
-    --pk \
-    2>&1 | tee pk_gaussian_d_dki.txt
+# python dti_pk_mle.py \ 
+#     --pred_path "/home/bhux/research/xImagand-DKI-Experimental/output/pk_gaussian_d_dki/pk_650_dict.csv" \
+#     --data_path "/home/bhux/research/xImagand-DKI-Experimental/data/xtended_data_all.csv" \
+#     --drug_path "/home/bhux/research/xImagand-DKI-Experimental/data/xtended_emb_all_t5.npy" \
+#     --prot_path "/home/bhux/research/xImagand-DKI-Experimental/data/xtended_dti_prot_emb_all_prot_bert.npy" \
+#     --pk \
+#     2>&1 | tee pk_gaussian_d_dki.txt
 
 # Compare between drug and prot dki for DTI prediction
-python dti_pk_mle.py \
-    --pred_path "/home/bhux/research/xImagand-DKI-Experimental/output/pk_gaussian_no_dki/pk_790_dict.csv" \
-    --data_path "/home/bhux/research/xImagand-DKI-Experimental/data/xtended_data_all.csv" \
-    --drug_path "/home/bhux/research/xImagand-DKI-Experimental/data/xtended_emb_all_t5.npy" \
-    --prot_path "/home/bhux/research/xImagand-DKI-Experimental/data/xtended_dti_prot_emb_all_prot_bert.npy" \
-    --dti \
-    2>&1 | tee pk_gaussian_no_dki.txt
+# python dti_pk_mle.py \
+#     --pred_path "/home/bhux/research/xImagand-DKI-Experimental/output/pk_gaussian_no_dki/pk_790_dict.csv" \
+#     --data_path "/home/bhux/research/xImagand-DKI-Experimental/data/xtended_data_all.csv" \
+#     --drug_path "/home/bhux/research/xImagand-DKI-Experimental/data/xtended_emb_all_t5.npy" \
+#     --prot_path "/home/bhux/research/xImagand-DKI-Experimental/data/xtended_dti_prot_emb_all_prot_bert.npy" \
+#     --dti \
+#     2>&1 | tee pk_gaussian_no_dki.txt
 
-python dti_pk_mle.py \
-    --pred_path "/home/bhux/research/xImagand-DKI-Experimental/output/pk_gaussian_d_dki/pk_650_dict.csv" \
-    --data_path "/home/bhux/research/xImagand-DKI-Experimental/data/xtended_data_all.csv" \
-    --drug_path "/home/bhux/research/xImagand-DKI-Experimental/data/xtended_emb_all_t5.npy" \
-    --prot_path "/home/bhux/research/xImagand-DKI-Experimental/data/xtended_dti_prot_emb_all_prot_bert.npy" \
-    --pk \
-    2>&1 | tee pk_gaussian_d_dki.txt
+# python dti_pk_mle.py \
+#     --pred_path "/home/bhux/research/xImagand-DKI-Experimental/output/pk_gaussian_d_dki/pk_650_dict.csv" \
+#     --data_path "/home/bhux/research/xImagand-DKI-Experimental/data/xtended_data_all.csv" \
+#     --drug_path "/home/bhux/research/xImagand-DKI-Experimental/data/xtended_emb_all_t5.npy" \
+#     --prot_path "/home/bhux/research/xImagand-DKI-Experimental/data/xtended_dti_prot_emb_all_prot_bert.npy" \
+#     --pk \
+#     2>&1 | tee pk_gaussian_d_dki.txt
 
 # python mle.py \
 #     --pred_path "/home/bhux/workplace/output/xImagand-dki/pk_dti_none_dpdki/30_dict.csv" \
