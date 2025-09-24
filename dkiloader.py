@@ -34,12 +34,13 @@ class LoadDKI():
         all_smiles = list(set(pk_df['Drug'].values.tolist() + dti_df['Drug'].values.tolist()))
 
         data = np.load(drug_file)
+        data_smile_order = np.load("./data/pk_dti_fp_smiles.npy")
 
         print(len(all_smiles), " == ", len(data))
 
         drug_map = {}
-        for i, emb in enumerate(data):
-            drug_map[all_smiles[i]] = emb
+        for i, (emb,s) in enumerate(zip(data, data_smile_order)):
+            drug_map[s] = emb
 
         return drug_map
 
