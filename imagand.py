@@ -274,9 +274,8 @@ class SDT(nn.Module):
         pred_pk = None
         if drug_cond is not None and pk is not None:
             
-            # drug_dti_x = self.dti_to_pk_drug_emb(drug_dti_x.clone().detach())
-            # drug_x = torch.cat((drug_pk_x, drug_dti_x), dim=1)
-            drug_x = drug_pk_x
+            drug_dti_x = self.dti_to_pk_drug_emb(drug_dti_x.clone().detach())
+            drug_x = torch.cat((drug_pk_x, drug_dti_x), dim=1)
             if drug_dki is not None:
                 drug_embedding = self.to_drug_pk_dki_embedding(drug_dki).unsqueeze(1)
                 drug_x = torch.cat((drug_embedding, drug_x), dim=1)

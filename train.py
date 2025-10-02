@@ -368,15 +368,15 @@ for e in range(args.num_epochs):
             #     mse, bmse, pkmse, dtibmse = evaluate(f"pk_partial_{pk_e}", e, ema, pk_valloader, ns, args.n_inference_timesteps, pk_transform, dti_transform)
             #     print(e, "pk_partial avgloss {}, avgvalmse {}, beforemse: {}, {}, {}".format(loss, mse, bmse, pkmse, dtibmse))
 
-        mse, bmse, pkmse, dtibmse = evaluate(f"pk_partial_{pk_e}", e, ema, pk_valloader, ns, args.n_inference_timesteps, pk_transform, dti_transform)
-        print(e, "pk_partial avgloss {}, avgvalmse {}, beforemse: {}, {}, {}".format(loss, mse, bmse, pkmse, dtibmse))
+        mse, bmse, pkmse, _ = evaluate("pk", e, ema, pk_valloader, ns, args.n_inference_timesteps, pk_transform, dti_transform)
+        print(e, "pk_partial avgloss {}, avgvalmse {}, beforemse: {}, {}".format(loss, mse, bmse, pkmse))
         dti_loss = train(model, ema, args.gamma, dti_trainloader, ns, optimizer, lr_scheduler)
         print(e, "dti_avgloss {}".format(dti_loss))
         loss += dti_loss
 
         loss /= 51
 
-    if (e % 10 == 0) and (e > 0):
+    if (e % 3 == 0) and (e > 0):
 
         if args.data_type == "pk":
             mse, bmse, pkmse, dtibmse = evaluate("pk", e, ema, pk_valloader, ns, args.n_inference_timesteps, pk_transform, dti_transform)
@@ -384,7 +384,6 @@ for e in range(args.num_epochs):
             if args.data_type == "dti":
                 mse, bmse, pkmse, dtibmse = evaluate("dti", e, ema, dti_valloader, ns, args.n_inference_timesteps, pk_transform, dti_transform)
             else:
-                mse, bmse, pkmse, _ = evaluate("pk", e, ema, pk_valloader, ns, args.n_inference_timesteps, pk_transform, dti_transform)
                 mse, bmse, _, dtibmse = evaluate("dti", e, ema, dti_valloader, ns, args.n_inference_timesteps, pk_transform, dti_transform)
 
             if e % 50 == 0:
