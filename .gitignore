@@ -11,6 +11,8 @@ __pycache__/
 */output/*
 *.txt*
 */output/*
+*/iclr_code_supplement/*
+/iclr_code_supplement/
 */test/*
 *.pt*
 
